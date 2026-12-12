@@ -50,26 +50,42 @@ char const* scareImage(int i) {
 // audible regardless of GD's SFX volume. playEffect is only a last-ditch fallback.
 void playModSound(float volume) {
     auto engine = FMODAudioEngine::sharedEngine();
-    if (!engine) return;
+    if (!engine) { log::warn("auto deco: no audio engine"); return; }
 
-    auto path = (Mod::get()->getResourcesDir() / "terror-stab.ogg").string();
-    log::info("auto deco: sound path = {}", path);
+    // Resolve the file through the SAME file system the (working) images use,
+    // so we know the path is valid; fall back to the resources dir.
+    std::string rel = std::string(GEODE_MOD_ID) + "/terror-stab.ogg";
+    std::string path = CCFileUtils::get()->fullPathForFilename(rel.c_str(), false);
+    if (path.empty() || path == rel)
+        path = (Mod::get()->getResourcesDir() / "terror-stab.ogg").string();
+    log::info("auto deco: resolved sound path = {}", path);
 
+    bool played = false;
     if (engine->m_system) {
         FMOD::Sound* sound = nullptr;
         auto res = engine->m_system->createSound(path.c_str(), FMOD_DEFAULT, nullptr, &sound);
+        log::info("auto deco: createSound result = {}", static_cast<int>(res));
         if (res == FMOD_OK && sound) {
             FMOD::Channel* channel = nullptr;
-            engine->m_system->playSound(sound, nullptr, false, &channel);
-            if (channel) channel->setVolume(volume);
-            log::info("auto deco: playing via FMOD system");
-            return;
+            // play through GD's own sound-effect channel group so it reaches output
+            engine->m_system->playSound(sound, engine->m_globalChannel, false, &channel);
+            if (channel) { channel->setVolume(volume); channel->setPaused(false); }
+            played = true;
+            log::info("auto deco: played via FMOD system");
         }
-        log::warn("auto deco: createSound failed (FMOD_RESULT {})", static_cast<int>(res));
+    } else {
+        log::warn("auto deco: engine->m_system is null");
     }
 
-    log::warn("auto deco: falling back to playEffect");
-    engine->playEffect(path);
+    if (!played) {
+        log::warn("auto deco: FMOD direct failed, trying playEffect");
+        engine->playEffect(path);
+    }
+
+    // DIAGNOSTIC: a built-in GD sound. If you hear THIS click/boom but not the
+    // scream, GD audio works and only our file is the problem. If you hear
+    // nothing at all, the tablet's game SFX volume is off.
+    engine->playEffect("playSound_01.ogg");
 }
 
 bool s_running = false;
