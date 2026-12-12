@@ -43,6 +43,15 @@ char const* scareImage(int i) {
     }
 }
 
+// FMOD does NOT understand the "_spr" sprite shortcut, so a sound must be given
+// its real path inside the mod's resources folder. getResourcesDir() is where
+// Geode copies the files listed under "resources.files" in mod.json.
+void playModSound(float volume) {
+    auto path = (Mod::get()->getResourcesDir() / "terror-stab.ogg").string();
+    if (auto e = FMODAudioEngine::sharedEngine())
+        e->playEffect(path.c_str(), 1.f, 0.f, volume);
+}
+
 bool s_running = false;
 
 class CrashIntro : public CCLayer {
@@ -255,8 +264,8 @@ private:
         m_shake = 20.f;
         m_glitch = 1.f;
         m_noiseLevel = 0.4f;
-        // the one and only sound
-        if (auto e = FMODAudioEngine::sharedEngine()) e->playEffect("terror-stab.ogg"_spr, 1.f, 0.f, 1.f);
+        // the one and only sound (real path, not _spr)
+        playModSound(1.f);
     }
 
     void spawnSlice() {
