@@ -43,13 +43,33 @@ char const* scareImage(int i) {
     }
 }
 
-// FMOD does NOT understand the "_spr" sprite shortcut, so a sound must be given
-// its real path inside the mod's resources folder. getResourcesDir() is where
-// Geode copies the files listed under "resources.files" in mod.json.
+// Play the bundled sound. GD's playEffect() runs the name through its own file
+// lookup, which does NOT reliably open an absolute mod path (it fails silently on
+// Android) — that was the "no sound" bug. So we drive the raw FMOD system
+// directly with the real file path, and play on the master channel group so it is
+// audible regardless of GD's SFX volume. playEffect is only a last-ditch fallback.
 void playModSound(float volume) {
+    auto engine = FMODAudioEngine::sharedEngine();
+    if (!engine) return;
+
     auto path = (Mod::get()->getResourcesDir() / "terror-stab.ogg").string();
-    if (auto e = FMODAudioEngine::sharedEngine())
-        e->playEffect(path.c_str(), 1.f, 0.f, volume);
+    log::info("auto deco: sound path = {}", path);
+
+    if (engine->m_system) {
+        FMOD::Sound* sound = nullptr;
+        auto res = engine->m_system->createSound(path.c_str(), FMOD_DEFAULT, nullptr, &sound);
+        if (res == FMOD_OK && sound) {
+            FMOD::Channel* channel = nullptr;
+            engine->m_system->playSound(sound, nullptr, false, &channel);
+            if (channel) channel->setVolume(volume);
+            log::info("auto deco: playing via FMOD system");
+            return;
+        }
+        log::warn("auto deco: createSound failed (FMOD_RESULT {})", static_cast<int>(res));
+    }
+
+    log::warn("auto deco: falling back to playEffect");
+    engine->playEffect(path);
 }
 
 bool s_running = false;
